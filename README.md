@@ -1,5 +1,9 @@
 # Project Harness
 
+![AI 개발과 통합, 품질 검증과 독립 리뷰, CI/CD와 운영 복구의 3단 워크플로우](./docs/workflow.png)
+
+[이미지 확대](./docs/workflow.png) · [Mermaid 원본](./docs/workflow.mmd)
+
 [**HARNESS.md**](./HARNESS.md)를 기획서와 함께 Codex 또는 Claude Code에 첨부하면 프로젝트별 계획과 검증 기준을 만듭니다. 별도 실행기나 모드 선택은 필요 없습니다.
 
 ## 시작하기
@@ -32,73 +36,6 @@
 | 3단 · CI/CD와 운영 복구 | 동일 산출물을 검증하고 단계별 관찰을 거쳐 전체 배포 확인 | 배포 ID, digest, 스모크 결과, 운영 지표, 필요 시 복구 기록 |
 
 [운영 적용 가이드와 모의 배포 사례](./docs/OPERATIONS.md) · [기업 사례와 출처](#기업-사례와-적용-근거)
-
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"basis","nodeSpacing":28,"wrappingWidth":370,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
-flowchart TB
-    subgraph DEV["1단 · AI 개발과 통합"]
-        direction LR
-        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>gpt-6.3-astra<br/>완료 기준 · 계약 · 복구 계획"]
-        P --> S1["STATE.md 기록<br/>검증 후 Compact"]
-        S1 --> A1["02 · Sonnet　기능 A 구현"]
-        S1 --> A2["02 · Sonnet　기능 B 구현"]
-        S1 --> A3["02 · Sonnet　기능 C 구현"]
-        S1 --> AN["…　Sonnet　기능 N 구현"]
-        S1 --> B["02 · Codex Astra<br/>gpt-6.3-astra<br/>회귀 테스트 작성"]
-        A1 --> S2["전체 결과 기록<br/>검증 후 Compact"]
-        A2 --> S2
-        A3 --> S2
-        AN --> S2
-        B --> S2
-        S2 --> I["03 · Opus 통합<br/>버전 고정 · 로컬 빌드"]
-        I --> S3["빌드 통과 후 기록<br/>검증 후 Compact"]
-    end
-    subgraph QA["2단 · 검증과 독립 리뷰"]
-        direction LR
-        V([통합본]) --> T["04 · 필수 검사<br/>단위 · 통합 · 회귀"]
-        V --> R["04 · 읽기 전용 독립 리뷰<br/>요구사항 · 변경 영향"]
-        V --> K["04 · 위험별 검사<br/>보안 · 데이터 · DB 호환성"]
-        T --> J{"Codex Astra<br/>gpt-6.3-astra<br/>100점 만점 평가"}
-        R --> J
-        K --> J
-        J -->|PASS| Z["90점 이상<br/>필수 검사 · 독립 리뷰 통과<br/>기록 · 검증 후 Compact"]
-        Z --> PR["PR 필수 검사 · 승인 확인<br/>검토한 변경과 병합본 대조"]
-        PR -->|일치| RC(["릴리스 후보 확정<br/>커밋 SHA · 복구 버전 기록"])
-        PR -. 불일치 .-> REDO["승격 중단 · 03부터 재검증"]
-        J -. HOLD .-> H["검사 · 리뷰 · 근거 미완료<br/>누락 항목 보완"]
-        H -. 같은 버전 .-> J
-        J -. REVISE .-> F["75점 이상 90점 미만<br/>또는 필수 검사 · 리뷰 실패<br/>05 · 안전한 수정 최대 1회"]
-        F -. 03 재통합 · 압축 보류 .-> V
-        J -. ESCALATE .-> X(["75점 미만 또는 중단 조건<br/>수정 불가 · 재실패<br/>상태 저장 · 판단 요청"])
-    end
-    subgraph OPS["3단 · CI/CD와 운영 복구"]
-        direction LR
-        CI["06 · GitHub Actions 등<br/>CI 테스트 · 빌드<br/>digest 기록"] --> ST["스테이징 배포<br/>헬스 체크 · 스모크 테스트<br/>DB 호환성 확인"]
-        ST -->|통과| AU["환경 승인 · 권한<br/>동일 digest 확인"]
-        AU -->|승격| CN["카나리 · 운영 스모크 테스트<br/>오류율 · 지연 · 성공률<br/>기존 버전과 비교"]
-        CN --> G{"단계별 확대<br/>지표 판정"}
-        G -->|전체 정상| OK(["전체 배포 완료<br/>버전 · 지표 · 로그 보관"])
-        G -. 지표 부족 .-> W["확대 보류 · 추가 관찰"]
-        W -. 시간 초과 .-> ON
-        G -. 이상 .-> RB["직전 정상본 자동 롤백<br/>권한 · 호환성 확인 시에만<br/>헬스 · 스모크 · 지표 재검증"]
-        RB -. 불가 · 실패 .-> ON(["담당자 호출<br/>장애 대응"])
-        RB -->|정상| DONE(["복구 확인<br/>장애 기록"])
-        CI -. CI 실패 .-> STOP["운영 승격 중단<br/>실패 검사 · 로그 보관"]
-        ST -. 검증 실패 .-> STOP
-        AU -. 미충족 .-> STOP
-        STOP -. 원인 불명 .-> DIAG["Codex Astra · gpt-6.3-astra<br/>비식별 로그로 원인 진단"]
-    end
-    DEV -->|버전이 고정된 통합본| QA
-    QA -->|배포 요청 · 권한 확인<br/>정상 경로 모델 호출 없음| OPS
-    style OPS fill:#414141,stroke:#888888,color:#ffffff
-    classDef default fill:#1f1f1f,stroke:#999999,color:#f5f5f5
-    style AN fill:#292929,stroke:#bbbbbb,stroke-dasharray:5 4,color:#f5f5f5
-    style DEV fill:#414141,stroke:#888888,color:#ffffff
-    style QA fill:#414141,stroke:#888888,color:#ffffff
-    linkStyle default stroke:#c4c4c4,color:#eeeeee
-```
-
-[흑백 Mermaid 원본](./docs/workflow.mmd) · [큰 이미지로 보기](./docs/workflow.png)
 
 **기능 A · B · C · … · N**은 독립적으로 구현할 수 있는 작업을 뜻합니다. 점선 상자는 필요에 따라 추가할 수 있는 Sonnet 작업입니다. 별도 Codex Astra 세션에서 회귀 테스트를 작성하고 모든 작업이 합류한 뒤 결과를 기록하고 검증합니다.
 
