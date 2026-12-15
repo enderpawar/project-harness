@@ -27,29 +27,44 @@ description: "프로젝트 시작 시 기획서, PRD 또는 확정 목표로 실
 
 네 문서의 항목을 실제 기획에 맞게 채운다. 프로젝트에서 요구하는 검사는 항상 포함한다. 미확인 사항은 가정이나 결정 필요로 표시한다. 가정만으로 추가한 탐색 검사는 필수 검사와 분리하고 점수나 통과 여부에 반영하지 않는다. 핵심 요구나 안전에 영향을 주는 모호함은 결정 필요로 남기고 해결 전까지 통과를 보류한다. 구현 전 입출력 계약, 필수 검사, 배점을 고정한다. 요구 변경 시 이전 기준과 사유를 남기고 영향받은 증거를 무효화한다. 실패를 피하려고 검사를 지우거나 기준을 낮추지 않는다.
 
-아래 흐름의 노드 이름을 실제 기능과 검사에 맞춰 PLAN.md에 넣는다. 노드 ID는 고정하고 사용자 문자열은 라벨에 안전하게 넣는다.
+PLAN.md의 워크플로우는 아래와 같은 **흑백 Mermaid** 코드 블록으로 작성한다. 상단은 설계·구현·통합, 하단은 검증·리뷰·배포로 구성하고 각 구역을 왼쪽에서 오른쪽으로 읽도록 유지한다. 검은 바탕에 회색 구역, 흰 글자와 무채색 선을 사용한다. 분기는 라벨과 실선·점선으로 구별한다. 노드 ID와 스타일을 유지하고 기능, 검사, 실제 담당자에 맞게 라벨을 바꾼다. 사용자 문자열은 라벨에 안전하게 넣는다. 배포는 요청과 권한이 있을 때만 진행한다.
 
 ```mermaid
-flowchart TD
-    P[01 설계 · 완료 조건 확정] --> S1[STATE.md 기록 · 검증 · Compact]
-    S1 --> A[02 기능 구현]
-    S1 --> B[02 회귀 테스트 작성]
-    A --> S2[두 결과 기록 · 검증 · Compact]
-    B --> S2
-    S2 --> I[03 통합본 고정 · 빌드]
-    I --> S3[기록 · 검증 · Compact / 재검증 중 보류]
-    S3 --> T[04 필수 검사]
-    S3 --> R[04 독립 리뷰]
-    T --> J{근거 대조 · 판정}
-    R --> J
-    J -->|PASS| Z[결과 기록 · 검증 · Compact]
-    Z -->|요청과 권한이 있을 때| D[06 배포 · 운영 확인 · 기록 · 검증 · Compact]
-    J -->|HOLD| H[누락 근거 보완]
-    H -->|동일 통합본 · 보완 완료| J
-    H -->|통합본 변경| I
-    J -->|REVISE| F[05 제한 수정 1회 · 압축 보류]
-    F --> I
-    J -->|ESCALATE| X[상태 저장 · 판단 요청]
+%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"bumpX","nodeSpacing":30,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
+flowchart TB
+    subgraph DEV["설계 · 구현 · 통합"]
+        direction LR
+        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>완료 기준 · 복구 계획"]
+        P --> S1["STATE.md 기록<br/>검증 후 Compact"]
+        S1 --> A["02 · Sonnet<br/>기능 구현"]
+        S1 --> B["02 · Codex<br/>회귀 테스트 작성"]
+        A --> S2["두 결과 기록<br/>검증 후 Compact"]
+        B --> S2
+        S2 --> I["03 · Opus 통합<br/>버전 고정 · 빌드"]
+        I --> S3["빌드 결과 기록<br/>검증 후 Compact"]
+    end
+    subgraph QA["검증 · 리뷰 · 배포"]
+        direction LR
+        V([통합본]) --> T["04 · 필수 검사"]
+        V --> R["04 · 독립 리뷰"]
+        T --> J{"Codex Astra<br/>최종 판정"}
+        R --> J
+        J -->|PASS| Z["결과 기록<br/>검증 후 Compact"]
+        Z -->|요청과 권한 확인| D["06 · CI · 스테이징<br/>통과 시 운영 배포"]
+        D --> M{"운영 지표<br/>정상?"}
+        M -->|예| E(["결과 기록<br/>검증 후 Compact"])
+        M -. 아니요 .-> L["허용된 복구 실행<br/>운영 상태 재확인"]
+        J -. HOLD .-> H["누락 근거 보완"]
+        H -. 같은 버전 .-> J
+        J -. REVISE .-> F["05 · 제한 수정 1회<br/>재검증까지 압축 보류"]
+        F -. 03 재통합 · 빌드 .-> V
+        J -. ESCALATE .-> X(["상태 저장 · 판단 요청"])
+    end
+    DEV -->|통합본 인계| QA
+    classDef default fill:#1f1f1f,stroke:#999999,color:#f5f5f5
+    style DEV fill:#414141,stroke:#888888,color:#ffffff
+    style QA fill:#414141,stroke:#888888,color:#ffffff
+    linkStyle default stroke:#c4c4c4,color:#eeeeee
 ```
 
 ## 3. 대기 시간을 줄이는 실행 순서

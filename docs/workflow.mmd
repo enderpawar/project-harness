@@ -1,0 +1,35 @@
+%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"bumpX","nodeSpacing":30,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
+flowchart TB
+    subgraph DEV["설계 · 구현 · 통합"]
+        direction LR
+        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>완료 기준 · 복구 계획"]
+        P --> S1["STATE.md 기록<br/>검증 후 Compact"]
+        S1 --> A["02 · Sonnet<br/>기능 구현"]
+        S1 --> B["02 · Codex<br/>회귀 테스트 작성"]
+        A --> S2["두 결과 기록<br/>검증 후 Compact"]
+        B --> S2
+        S2 --> I["03 · Opus 통합<br/>버전 고정 · 빌드"]
+        I --> S3["빌드 결과 기록<br/>검증 후 Compact"]
+    end
+    subgraph QA["검증 · 리뷰 · 배포"]
+        direction LR
+        V([통합본]) --> T["04 · 필수 검사"]
+        V --> R["04 · 독립 리뷰"]
+        T --> J{"Codex Astra<br/>최종 판정"}
+        R --> J
+        J -->|PASS| Z["결과 기록<br/>검증 후 Compact"]
+        Z -->|요청과 권한 확인| D["06 · CI · 스테이징<br/>통과 시 운영 배포"]
+        D --> M{"운영 지표<br/>정상?"}
+        M -->|예| E(["결과 기록<br/>검증 후 Compact"])
+        M -. 아니요 .-> L["허용된 복구 실행<br/>운영 상태 재확인"]
+        J -. HOLD .-> H["누락 근거 보완"]
+        H -. 같은 버전 .-> J
+        J -. REVISE .-> F["05 · 제한 수정 1회<br/>재검증까지 압축 보류"]
+        F -. 03 재통합 · 빌드 .-> V
+        J -. ESCALATE .-> X(["상태 저장 · 판단 요청"])
+    end
+    DEV -->|통합본 인계| QA
+    classDef default fill:#1f1f1f,stroke:#999999,color:#f5f5f5
+    style DEV fill:#414141,stroke:#888888,color:#ffffff
+    style QA fill:#414141,stroke:#888888,color:#ffffff
+    linkStyle default stroke:#c4c4c4,color:#eeeeee

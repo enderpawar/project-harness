@@ -25,11 +25,47 @@
 
 모든 작업에서 필수 검사, 독립 리뷰, 복구 계획을 유지합니다. 작게 바꾸는 작업은 네 문서에 필요한 내용만 짧게 기록합니다.
 
-![단계별 실행과 Compact 시점을 보여주는 UML 활동 다이어그램](./docs/workflow.png)
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"bumpX","nodeSpacing":30,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
+flowchart TB
+    subgraph DEV["설계 · 구현 · 통합"]
+        direction LR
+        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>완료 기준 · 복구 계획"]
+        P --> S1["STATE.md 기록<br/>검증 후 Compact"]
+        S1 --> A["02 · Sonnet<br/>기능 구현"]
+        S1 --> B["02 · Codex<br/>회귀 테스트 작성"]
+        A --> S2["두 결과 기록<br/>검증 후 Compact"]
+        B --> S2
+        S2 --> I["03 · Opus 통합<br/>버전 고정 · 빌드"]
+        I --> S3["빌드 결과 기록<br/>검증 후 Compact"]
+    end
+    subgraph QA["검증 · 리뷰 · 배포"]
+        direction LR
+        V([통합본]) --> T["04 · 필수 검사"]
+        V --> R["04 · 독립 리뷰"]
+        T --> J{"Codex Astra<br/>최종 판정"}
+        R --> J
+        J -->|PASS| Z["결과 기록<br/>검증 후 Compact"]
+        Z -->|요청과 권한 확인| D["06 · CI · 스테이징<br/>통과 시 운영 배포"]
+        D --> M{"운영 지표<br/>정상?"}
+        M -->|예| E(["결과 기록<br/>검증 후 Compact"])
+        M -. 아니요 .-> L["허용된 복구 실행<br/>운영 상태 재확인"]
+        J -. HOLD .-> H["누락 근거 보완"]
+        H -. 같은 버전 .-> J
+        J -. REVISE .-> F["05 · 제한 수정 1회<br/>재검증까지 압축 보류"]
+        F -. 03 재통합 · 빌드 .-> V
+        J -. ESCALATE .-> X(["상태 저장 · 판단 요청"])
+    end
+    DEV -->|통합본 인계| QA
+    classDef default fill:#1f1f1f,stroke:#999999,color:#f5f5f5
+    style DEV fill:#414141,stroke:#888888,color:#ffffff
+    style QA fill:#414141,stroke:#888888,color:#ffffff
+    linkStyle default stroke:#c4c4c4,color:#eeeeee
+```
 
-[PlantUML 원본](./docs/workflow.puml) · [프로젝트 계획에 들어가는 Mermaid 예시](./HARNESS.md#2-프로젝트별-문서-네-개)
+[흑백 Mermaid 원본](./docs/workflow.mmd) · [큰 이미지로 보기](./docs/workflow.png)
 
-파란 막대는 병렬 작업의 시작과 합류를, 초록 상자는 단계가 끝나고 상태를 확인하는 지점을 나타냅니다.
+실선은 기본 진행 경로, 점선은 근거 보완·수정·판단 요청·복구 경로입니다. 위쪽은 설계부터 빌드까지, 아래쪽은 검증부터 배포까지 왼쪽에서 오른쪽으로 읽습니다.
 
 - **대기 시간**을 줄이기 위해 파일과 테스트 환경을 분리할 수 있으면 구현과 테스트 작성을 동시에 진행합니다. 통합 후에는 검사와 독립 리뷰를 함께 시작하고 검토자가 검사 결과까지 대조합니다.
 - **중복 실행**은 같은 통합본과 같은 조건의 유효한 증거가 있을 때만 생략합니다. 수정하면 전체 필수 검사와 독립 리뷰를 다시 수행합니다.
