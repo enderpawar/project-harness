@@ -2,15 +2,17 @@
 flowchart TB
     subgraph DEV["설계 · 구현 · 통합"]
         direction LR
-        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>완료 기준 · 복구 계획"]
+        U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>gpt-6.3-astra<br/>완료 기준 · 복구 계획"]
         P --> S1["STATE.md 기록<br/>검증 후 Compact"]
-        S1 --> A1["02 · Sonnet A<br/>부서 필터 구현"]
-        S1 --> A2["02 · Sonnet B<br/>참여율 집계 구현"]
-        S1 --> A3["02 · Sonnet C<br/>표·차트 구현"]
-        S1 --> B["02 · Codex<br/>회귀 테스트 작성"]
+        S1 --> A1["02 · Sonnet　기능 A 구현"]
+        S1 --> A2["02 · Sonnet　기능 B 구현"]
+        S1 --> A3["02 · Sonnet　기능 C 구현"]
+        S1 --> AN["…　Sonnet　기능 N 구현"]
+        S1 --> B["02 · Codex Astra<br/>gpt-6.3-astra<br/>회귀 테스트 작성"]
         A1 --> S2["전체 결과 기록<br/>검증 후 Compact"]
         A2 --> S2
         A3 --> S2
+        AN --> S2
         B --> S2
         S2 --> I["03 · Opus 통합<br/>버전 고정 · 빌드"]
         I --> S3["빌드 결과 기록<br/>검증 후 Compact"]
@@ -19,21 +21,22 @@ flowchart TB
         direction LR
         V([통합본]) --> T["04 · 필수 검사"]
         V --> R["04 · 독립 리뷰"]
-        T --> J{"Codex Astra<br/>최종 판정"}
+        T --> J{"Codex Astra<br/>gpt-6.3-astra<br/>100점 만점 평가"}
         R --> J
-        J -->|PASS| Z["결과 기록<br/>검증 후 Compact"]
+        J -->|PASS| Z["90점 이상<br/>필수 검사 · 독립 리뷰 통과<br/>기록 · 검증 후 Compact"]
         Z -->|요청과 권한 확인| D["06 · CI · 스테이징<br/>통과 시 운영 배포"]
         D --> M{"운영 지표<br/>정상?"}
         M -->|예| E(["결과 기록<br/>검증 후 Compact"])
         M -. 아니요 .-> L["허용된 복구 실행<br/>운영 상태 재확인"]
-        J -. HOLD .-> H["누락 근거 보완"]
+        J -. HOLD .-> H["검사 · 리뷰 · 근거 미완료<br/>누락 항목 보완"]
         H -. 같은 버전 .-> J
-        J -. REVISE .-> F["05 · 제한 수정 1회<br/>재검증까지 압축 보류"]
-        F -. 03 재통합 · 빌드 .-> V
-        J -. ESCALATE .-> X(["상태 저장 · 판단 요청"])
+        J -. REVISE .-> F["75점 이상 90점 미만<br/>또는 필수 검사 · 리뷰 실패<br/>05 · 안전한 수정 최대 1회"]
+        F -. 03 재통합 · 압축 보류 .-> V
+        J -. ESCALATE .-> X(["75점 미만 또는 중단 조건<br/>수정 불가 · 재실패<br/>상태 저장 · 판단 요청"])
     end
     DEV -->|통합본 인계| QA
     classDef default fill:#1f1f1f,stroke:#999999,color:#f5f5f5
+    style AN fill:#292929,stroke:#bbbbbb,stroke-dasharray:5 4,color:#f5f5f5
     style DEV fill:#414141,stroke:#888888,color:#ffffff
     style QA fill:#414141,stroke:#888888,color:#ffffff
     linkStyle default stroke:#c4c4c4,color:#eeeeee
