@@ -26,15 +26,19 @@
 모든 작업에서 필수 검사, 독립 리뷰, 복구 계획을 유지합니다. 작게 바꾸는 작업은 네 문서에 필요한 내용만 짧게 기록합니다.
 
 ```mermaid
-%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"bumpX","nodeSpacing":30,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
+%%{init: {"theme":"base","themeVariables":{"background":"#111111","primaryColor":"#1f1f1f","primaryTextColor":"#f5f5f5","primaryBorderColor":"#999999","lineColor":"#c4c4c4","textColor":"#eeeeee","clusterBkg":"#414141","clusterBorder":"#888888","edgeLabelBackground":"#272727","fontFamily":"Malgun Gothic, sans-serif","fontSize":"16px"},"flowchart":{"curve":"basis","nodeSpacing":30,"rankSpacing":44,"padding":14,"subGraphTitleMargin":{"top":5,"bottom":14}}}}%%
 flowchart TB
     subgraph DEV["설계 · 구현 · 통합"]
         direction LR
         U([사용자 요청]) --> P["01 · Codex Astra 설계<br/>완료 기준 · 복구 계획"]
         P --> S1["STATE.md 기록<br/>검증 후 Compact"]
-        S1 --> A["02 · Sonnet<br/>기능 구현"]
+        S1 --> A1["02 · Sonnet A<br/>부서 필터 구현"]
+        S1 --> A2["02 · Sonnet B<br/>참여율 집계 구현"]
+        S1 --> A3["02 · Sonnet C<br/>표·차트 구현"]
         S1 --> B["02 · Codex<br/>회귀 테스트 작성"]
-        A --> S2["두 결과 기록<br/>검증 후 Compact"]
+        A1 --> S2["전체 결과 기록<br/>검증 후 Compact"]
+        A2 --> S2
+        A3 --> S2
         B --> S2
         S2 --> I["03 · Opus 통합<br/>버전 고정 · 빌드"]
         I --> S3["빌드 결과 기록<br/>검증 후 Compact"]
@@ -64,6 +68,8 @@ flowchart TB
 ```
 
 [흑백 Mermaid 원본](./docs/workflow.mmd) · [큰 이미지로 보기](./docs/workflow.png)
+
+설문 대시보드 예시에서는 Sonnet A가 부서 필터를, B가 참여율 집계를, C가 표와 차트를 구현합니다. Codex는 별도로 회귀 테스트를 작성합니다. 네 작업이 모두 끝나면 결과를 기록하고 검증한 뒤 한 번만 압축합니다. 프로젝트마다 독립적으로 구현할 수 있는 기능 수에 맞춰 분기를 조정합니다.
 
 실선은 기본 진행 경로, 점선은 근거 보완·수정·판단 요청·복구 경로입니다. 위쪽은 설계부터 빌드까지, 아래쪽은 검증부터 배포까지 왼쪽에서 오른쪽으로 읽습니다.
 
