@@ -66,7 +66,7 @@ backup "$OMP_DIR/config.yml"
 while IFS= read -r line || [ -n "$line" ]; do
 	line=${line%$'\r'}
 	[[ -z $line || $line == \#* ]] && continue
-	omp config set "${line%% *}" "${line#* }" >/dev/null
+	omp config set "${line%% *}" -- "${line#* }" >/dev/null
 	echo "omp config: ${line%% *}"
 done <"$SETUP/omp-settings.txt"
 

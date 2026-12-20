@@ -5,8 +5,11 @@ modelRoles {"default":"anthropic/claude-opus-5-5:high","smol":"openai-codex/gpt-
 retry.fallbackChains {"smol":["anthropic/claude-sonnet-5-5:high"],"slow":["anthropic/claude-opus-5-5:medium"],"task":["anthropic/claude-sonnet-5-5:high"],"sol":["anthropic/claude-opus-5-5:medium"],"bulk":["openai-codex/gpt-6-luna:xhigh"],"web":["web/deepseek","web/exa","web/brave","web/tinyfish","web/parallel"],"judge":["anthropic/claude-haiku-5-5:xhigh","openai-codex/gpt-6-luna:xhigh"],"anthropic/claude-haiku-5-5":["openai-codex/gpt-6-luna:xhigh"],"anthropic/claude-opus-5-5":["openai-codex/gpt-6.2-sol"],"anthropic/claude-sonnet-5-5":["openai-codex/gpt-6.2-sol"],"openai-codex/gpt-6-luna":["anthropic/claude-haiku-5-5"]}
 cycleOrder ["astra","opus","sol","luna","bulk","sonnet"]
 
-# Harness: compact at 60% of the context window; agent questions wait for the user
-compaction.thresholdPercent 60
+# Harness: compact when a todo phase finishes (setup/omp/extensions/harness-compact.ts); the
+# percentage threshold stays at its default, near the window limit, as an overflow safety net.
+todo.backend harness-phase-compact
+compaction.thresholdPercent -1
+# Agent questions wait for the user
 ask.timeout 0
 
 # Composer and status line
