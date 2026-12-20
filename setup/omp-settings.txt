@@ -1,0 +1,23 @@
+# omp global settings applied by setup/install.sh: `<key> <value>` per line, value as `omp config set` takes it.
+
+# Model roles (DC ai_utilize OMP guide, latest models; plan/astra replaces fable)
+modelRoles {"default":"anthropic/claude-opus-5-5:high","smol":"openai-codex/gpt-6.2-sol:medium","slow":"openai-codex/gpt-6.2-sol:high","vision":"openai-codex/gpt-6-luna:xhigh","plan":"openai-codex/gpt-6.3-astra:medium","commit":"openai-codex/gpt-6-luna:xhigh","tiny":"openai-codex/gpt-6-luna:xhigh","memory":"openai-codex/gpt-6-luna:xhigh","task":"openai-codex/gpt-6.2-sol:high","advisor":"openai-codex/gpt-6-luna:xhigh","widget":"openai-codex/gpt-6-luna:xhigh","web":"openai-codex/gpt-6-luna:xhigh","astra":"openai-codex/gpt-6.3-astra:medium","opus":"anthropic/claude-opus-5-5:high","sol":"openai-codex/gpt-6.2-sol:high","luna":"openai-codex/gpt-6-luna:xhigh","bulk":"anthropic/claude-haiku-5-5:xhigh","sonnet":"anthropic/claude-sonnet-5-5:high"}
+retry.fallbackChains {"smol":["anthropic/claude-sonnet-5-5:high"],"slow":["anthropic/claude-opus-5-5:medium"],"task":["anthropic/claude-sonnet-5-5:high"],"sol":["anthropic/claude-opus-5-5:medium"],"bulk":["openai-codex/gpt-6-luna:xhigh"],"web":["web/deepseek","web/exa","web/brave","web/tinyfish","web/parallel"],"judge":["anthropic/claude-haiku-5-5:xhigh","openai-codex/gpt-6-luna:xhigh"],"anthropic/claude-haiku-5-5":["openai-codex/gpt-6-luna:xhigh"],"anthropic/claude-opus-5-5":["openai-codex/gpt-6.2-sol"],"anthropic/claude-sonnet-5-5":["openai-codex/gpt-6.2-sol"],"openai-codex/gpt-6-luna":["anthropic/claude-haiku-5-5"]}
+cycleOrder ["astra","opus","sol","luna","bulk","sonnet"]
+
+# Harness: compact at 60% of the context window; agent questions wait for the user
+compaction.thresholdPercent 60
+ask.timeout 0
+
+# Composer and status line
+composer.shape claude
+statusLine.preset custom
+statusLine.separator pipe
+statusLine.compactThinkingLevel false
+statusLine.showHookStatus true
+statusLine.transparent true
+statusLine.sessionAccent true
+statusLine.contextLine embedded
+statusLine.leftSegments ["model","context_pct","usage","time_spent","pr"]
+statusLine.rightSegments ["token_rate","cost","token_total","token_in","token_out","cache_hit","mode","path"]
+statusLine.segmentOptions {"model":{"showThinkingLevel":true},"path":{"abbreviate":true,"maxLength":30,"stripWorkPrefix":true},"git":{"showBranch":true,"showStaged":true,"showUnstaged":true,"showUntracked":false}}

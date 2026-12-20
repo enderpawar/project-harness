@@ -70,7 +70,31 @@ CI는 승인된 커밋에서 릴리스 산출물을 한 번 빌드합니다. 스
 
 ## 여러 프로젝트에서 쓰기
 
-이 PC에 한 번 등록하려면 에이전트에게 다음과 같이 요청하세요.
+### 설치 스크립트 (omp · Codex · Claude Code)
+
+[omp](https://omp.sh/)를 설치한 PC에서 한 번 실행합니다. Windows에서도 WSL 없이 `omp bash`로 동작하며, 다시 실행해도 결과가 같습니다.
+
+```sh
+git clone https://github.com/enderpawar/project-harness "$HOME/project-harness"
+omp bash "$HOME/project-harness/setup/install.sh"
+```
+
+갱신할 때는 `git -C "$HOME/project-harness" pull` 후 같은 스크립트를 다시 실행합니다. 로그인 정보는 저장소에 넣지 않으므로 PC마다 omp `/login`(Anthropic, OpenAI Codex)과 `gh auth login`을 한 번 해야 합니다.
+
+| 대상 | 설치 내용 |
+| --- | --- |
+| 스킬 | HARNESS.md → `~/.agents/skills/harness/SKILL.md` (omp · Codex), `~/.claude/skills/harness/SKILL.md` |
+| 전역 지침 | [setup/global-block.md](./setup/global-block.md) → `~/.omp/agent/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`의 표시 구간만 교체 |
+| omp 설정 | [setup/omp-settings.txt](./setup/omp-settings.txt)의 모델 역할 · 대체 모델 · 상태표시줄 · 압축 60%, [bulk 에이전트](./setup/omp/agents/bulk.md) |
+| 자동 압축 | 아래 Codex · Claude Code 값이 없을 때만 추가 |
+
+바꾸는 파일은 먼저 `*.bak-harness-<시각>`으로 백업합니다. Codex와 Claude Code 항목은 해당 도구 폴더가 있을 때만 적용합니다.
+
+설치 후 프로젝트에서 **`하네스대로 ㄱㄱ`** 만 입력하면 목표를 진행 중인 `.harness/*/STATE.md` 또는 저장소의 기획서에서 찾아 설계부터 판정까지 확인 없이 진행합니다. PASS하면 `harness/<작업명>` 브랜치에 push하고 PR을 만듭니다. 사용자에게는 PASS, ESCALATE, 중단 조건, 권한 부족일 때만 돌아옵니다. omp에서 여러 턴에 걸친 긴 작업은 `/goal 하네스대로 ㄱㄱ`로 시작하면 목표를 끝낼 때까지 턴을 자동으로 이어갑니다.
+
+### 수동 등록
+
+스크립트 없이 등록하려면 에이전트에게 다음과 같이 요청하세요.
 
 > 첨부한 HARNESS.md를 Codex와 Claude Code의 전역 harness 스킬로 등록해줘. 새 프로젝트에서 기획서를 첨부하거나 개발 목표를 확정하면 자동 적용되도록 두 전역 지침에 연결해줘. 기존 설정은 보존해줘.
 
