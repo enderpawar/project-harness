@@ -58,6 +58,9 @@ upsert_block "$OMP_DIR/AGENTS.md" "skill://harness"
 mkdir -p "$OMP_DIR/agents"
 cp "$SETUP"/omp/agents/*.md "$OMP_DIR/agents/"
 echo "agents: $OMP_DIR/agents ($(ls "$SETUP"/omp/agents | tr '\n' ' '))"
+mkdir -p "$OMP_DIR/extensions"
+cp "$SETUP"/omp/extensions/*.ts "$OMP_DIR/extensions/"
+echo "extensions: $OMP_DIR/extensions ($(ls "$SETUP"/omp/extensions | tr '\n' ' '))"
 
 backup "$OMP_DIR/config.yml"
 while IFS= read -r line || [ -n "$line" ]; do

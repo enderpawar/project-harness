@@ -86,6 +86,7 @@ omp bash "$HOME/project-harness/setup/install.sh"
 | 스킬 | HARNESS.md → `~/.agents/skills/harness/SKILL.md` (omp · Codex), `~/.claude/skills/harness/SKILL.md` |
 | 전역 지침 | [setup/global-block.md](./setup/global-block.md) → `~/.omp/agent/AGENTS.md`, `~/.codex/AGENTS.md`, `~/.claude/CLAUDE.md`의 표시 구간만 교체 |
 | omp 설정 | [setup/omp-settings.txt](./setup/omp-settings.txt)의 모델 역할 · 대체 모델 · 상태표시줄 · 압축 60%, [bulk 에이전트](./setup/omp/agents/bulk.md) |
+| 단계별 압축 | [harness_compact 확장](./setup/omp/extensions/harness-compact.ts): 단계 완료 시 에이전트가 호출하면 진행 중인 작업을 끊지 않고 백그라운드에서 요약한 뒤 다음 턴 경계에서 적용 |
 | 자동 압축 | 아래 Codex · Claude Code 값이 없을 때만 추가 |
 
 바꾸는 파일은 먼저 `*.bak-harness-<시각>`으로 백업합니다. Codex와 Claude Code 항목은 해당 도구 폴더가 있을 때만 적용합니다.
