@@ -5,6 +5,7 @@
   "branch": "loop/my-project",
   "hours": 24,
   "context": ["PRD.md (제품 요구, 최우선)"],
+  "test_dirs": {"tests": "test"},
   "protected": ["PRD.md", ".harness", ".gitignore"],
   "checks": [
     {"name": "test", "count": "(\\d+) passed", "timeout_min": 15}

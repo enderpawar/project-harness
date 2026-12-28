@@ -1,4 +1,4 @@
-"""Runs the real supervisor against a scripted `claude`. No model calls. `python3 -m unittest` in this directory."""
+"""Runs the real supervisor against scripted `claude` and `omp`. No model calls. `python3 -m unittest` in this directory."""
 import json
 import os
 import subprocess
@@ -16,20 +16,25 @@ FAKE = r'''#!/usr/bin/env python3
 import json, os, pathlib, sys, time
 root = pathlib.Path(__file__).parent
 prompt = sys.stdin.read()
-phase = next(k for k, v in {"plan": "단계: 계획", "approve": "단계: 승인", "implement": "단계: 구현", "fix": "단계: 수정", "review": "단계: 독립"}.items() if v in prompt)
+phase = next(k for k, v in {"plan": "단계: 계획", "approve": "단계: 승인", "tests": "단계: 회귀", "implement": "단계: 구현", "integrate": "단계: 통합", "fix": "단계: 수정", "review": "단계: 독립", "judge": "단계: 최종"}.items() if v in prompt)
+cli = pathlib.Path(__file__).name
+if cli == "omp" and (root / "omp-down").exists():
+    sys.exit("usage limit")
 queue = root / "script.json"
 steps = json.loads(queue.read_text())
 step = steps.pop(0)
 queue.write_text(json.dumps(steps))
 with open(root / "calls.jsonl", "a") as calls:
-    calls.write(json.dumps({"phase": phase, "argv": sys.argv[1:], "token": "GH_TOKEN" in os.environ, "prompt": prompt}) + "\n")
+    calls.write(json.dumps({"phase": phase, "cli": cli, "argv": sys.argv[1:], "token": "GH_TOKEN" in os.environ, "prompt": prompt}) + "\n")
 assert step["phase"] == phase, (step["phase"], phase)
 for name, text in step.get("write", {}).items():
     pathlib.Path(name).write_text(text)
 time.sleep(step.get("sleep", 0))
 if "limits" in step:
     print(json.dumps({"type": "rate_limit_event", "rate_limit_info": step["limits"]}))
-if "answer" in step:
+if "answer" in step and cli == "omp":
+    print(json.dumps({"type": "tool_execution_end", "toolName": "yield", "isError": False, "result": {"details": {"data": step["answer"]}}}))
+elif "answer" in step:
     print(json.dumps({"type": "result", "is_error": False, "structured_output": step["answer"]}))
 elif "error" in step:
     print(json.dumps({"type": "result", "is_error": True, "result": step["error"]}))
@@ -43,9 +48,21 @@ PLAN = {"has_task": True, "title": "앱 고치기", "problem": "문제", "eviden
 
 def step(phase, answer=None, **extra):
     answers = {"plan": PLAN, "approve": {"approved": True, "reason": "", "conditions": ["승인 조건"]},
-               "implement": {"done": True, "summary": "구현 요약", "unverified": ["임의로 정한 값"]}, "fix": {"done": True, "summary": "", "unverified": []},
+               "tests": {"files": [], "summary": ""}, "judge": {"score": 95, "problems": [], "reason": ""},
+               "implement": {"done": True, "summary": "구현 요약", "unverified": []}, "fix": {"done": True, "summary": "", "unverified": []},
+               "integrate": {"done": True, "summary": "", "unverified": ["임의로 정한 값"]},
                "review": {"blocking": [], "notes": ["리뷰 후보"], "summary": ""}}
     return {"phase": phase, **({} if "error" in extra else {"answer": answer or answers[phase]}), **extra}
+
+
+def begin(write, tests=()):
+    """Everything up to the first integration."""
+    files = {"files": [{"path": p, "content": c} for p, c in tests], "summary": ""}
+    return [step("plan"), step("approve"), step("tests", files), step("implement", write=write), step("integrate")]
+
+
+def end():
+    return [step("review"), step("judge", last=True)]
 
 
 class LoopTest(unittest.TestCase):
@@ -62,11 +79,12 @@ class LoopTest(unittest.TestCase):
         self.git("config", "user.email", "t@example.com")
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
-        for name, text in {"claude": FAKE, "check": CHECK}.items():
+        for name, text in {"claude": FAKE, "omp": FAKE, "check": CHECK}.items():
             (self.root / name).write_text(text)
             (self.root / name).chmod(0o755)
         (self.root / "config.json").write_text(json.dumps({
             "name": "demo", "goal": "목표", "worktree": str(self.tree), "branch": "loop/demo", "claude": str(self.root / "claude"),
+            "omp": str(self.root / "omp"), "test_dirs": {"cases": "unit"},
             "protected": ["PRD.md"], "context": ["PRD.md"], "checks": [{"name": "unit", "count": r"(\d+) passed"}]}))
 
     def git(self, *args):
@@ -87,32 +105,77 @@ class LoopTest(unittest.TestCase):
         return int(self.git("rev-list", "--count", "HEAD")) - 1
 
     def test_reviewed_change_is_committed_and_notes_feed_the_backlog(self):
-        loop = self.go(step("plan"), step("approve"), step("implement", write={"app.txt": "two\n", "tests.txt": "test 1\ntest 2\ntest 3\n"}), step("review", last=True))
+        loop = self.go(*begin({"app.txt": "two\n", "tests.txt": "test 1\ntest 2\ntest 3\n"}), *end())
         self.assertEqual(self.git("show", "HEAD:app.txt"), "two")
         self.assertEqual(self.commits(), 1)
         self.assertEqual(loop.state["floors"], {"unit": 3})
         self.assertEqual(loop.state["backlog"], ["리뷰 후보", "다음 일"])
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertIn("승인 조건", self.calls()[2]["prompt"])
-        self.assertIn("구현 요약", self.calls()[3]["prompt"])
+        self.assertIn("승인 조건", self.calls()[3]["prompt"])
+        self.assertIn("구현 요약", self.calls()[5]["prompt"])
         self.assertIn("임의로 정한 값", self.git("log", "-1", "--format=%B"))
 
     def test_only_implementation_may_write_and_secrets_are_not_passed(self):
-        self.go(step("plan"), step("approve"), step("implement", write={"app.txt": "two\n"}), step("review", last=True))
+        self.go(*begin({"app.txt": "two\n"}), *end())
         for call in self.calls():
-            self.assertEqual("Write(./**)" in call["argv"], call["phase"] == "implement", call["phase"])
-            self.assertIn("dontAsk", call["argv"])
+            self.assertEqual("Write(./**)" in call["argv"], call["phase"] in ("implement", "integrate"), call["phase"])
+            self.assertEqual(call["cli"], "omp" if call["phase"] in ("plan", "tests", "judge") else "claude")
+            if call["cli"] == "omp":
+                self.assertEqual(call["argv"][call["argv"].index("--tools") + 1], "read,grep,glob")
+            else:
+                self.assertIn("dontAsk", call["argv"])
             self.assertFalse(call["token"])
 
+    def test_unavailable_astra_is_replaced_and_retried_after_the_cooldown(self):
+        (self.root / "omp-down").touch()
+        loop = self.go(*begin({"app.txt": "two\n"}), *end())
+        self.assertEqual({call["cli"] for call in self.calls()}, {"claude"})
+        self.assertIn("대체 중", loop.report())
+        (self.root / "omp-down").unlink()
+        (self.root / "STOP").unlink()
+        loop.save(fallback_until=time.time() - 1)
+        self.go(*begin({"app.txt": "three\n"}), *end())
+        self.assertEqual(self.calls()[-1]["cli"], "omp")
+
+    def test_prepared_tests_run_before_the_change_and_stay_in_test_folders(self):
+        (self.tree / "app.txt").write_text("BROKEN\n")
+        self.git("commit", "-qam", "defect")
+        loop = Loop(self.root)
+        loop.save(cycle=0, phase="idle", started=time.time(), deadline=time.time() + 600, floors={"unit": 2})
+        self.go(*begin({"app.txt": "two\n"}, [("cases/a.txt", "case")]), *end())
+        self.assertEqual(self.git("show", "HEAD:cases/a.txt"), "case")
+        self.assertIn('"before_change": "실패"', self.calls()[3]["prompt"])
+        (self.root / "STOP").unlink()
+        bad = step("tests", {"files": [{"path": "cases/../PRD.md", "content": "x"}], "summary": ""}, last=True)
+        loop = self.go(step("plan"), step("approve"), bad)
+        self.assertEqual(loop.history()[-1]["result"], "failed")
+        self.assertEqual((self.tree / "PRD.md").read_text(), "요구\n")
+
+    def test_low_score_is_revised_once_and_a_failing_score_is_discarded(self):
+        low = {"score": 80, "problems": [], "reason": "중복"}
+        self.go(*begin({"app.txt": "two\n"}), step("review"), step("judge", low),
+                step("fix", write={"app.txt": "three\n"}), step("integrate"), *end())
+        self.assertEqual(self.git("show", "HEAD:app.txt"), "three")
+        (self.root / "STOP").unlink()
+        loop = self.go(*begin({"app.txt": "four\n"}), step("review"), step("judge", {**low, "score": 60}, last=True))
+        self.assertIn("ESCALATE", loop.history()[-1]["detail"])
+        self.assertEqual((self.tree / "app.txt").read_text(), "three\n")
+
+    def test_watch_describes_both_clis(self):
+        claude = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "읽는 중"}, {"type": "tool_use", "name": "Read", "input": {"file_path": "a"}}]}}
+        self.assertEqual(harness_loop.describe(claude), ["  읽는 중", '  > Read {"file_path": "a"}'])
+        self.assertEqual(harness_loop.describe({"type": "tool_execution_start", "toolName": "read", "args": {"path": "a"}}), ['  > read {"path": "a"}'])
+        self.assertEqual(harness_loop.describe({"type": "user", "message": {"role": "user", "content": "x"}}), [])
+
     def test_one_fix_then_commit(self):
-        self.go(step("plan"), step("approve"), step("implement", write={"app.txt": "BROKEN\n"}),
-                step("fix", write={"app.txt": "two\n"}), step("review", last=True))
+        self.go(*begin({"app.txt": "BROKEN\n"}), step("fix", write={"app.txt": "two\n"}), step("integrate"), *end())
         self.assertEqual(self.commits(), 1)
 
     def test_second_failure_discards_the_change_and_keeps_a_patch(self):
         block = {"blocking": ["권한 노출"], "notes": [], "summary": ""}
-        loop = self.go(step("plan"), step("approve"), step("implement", write={"app.txt": "two\n", "new.txt": "x"}), step("review", block),
-                       step("fix", write={"app.txt": "three\n"}), step("review", block, last=True))
+        loop = self.go(*begin({"app.txt": "two\n", "new.txt": "x"}), step("review", block),
+                       step("fix", write={"app.txt": "three\n"}), step("integrate"), step("review", block, last=True))
         self.assertEqual(self.commits(), 0)
         self.assertEqual((self.tree / "app.txt").read_text(), "one\n")
         self.assertFalse((self.tree / "new.txt").exists())
@@ -122,7 +185,7 @@ class LoopTest(unittest.TestCase):
     def test_fewer_passing_tests_or_protected_edits_never_reach_review(self):
         for change in ({"tests.txt": "test 1\n"}, {"PRD.md": "쉬운 요구\n"}):
             with self.subTest(change):
-                self.go(step("plan"), step("approve"), step("implement", write=change), step("fix", last=True))
+                self.go(*begin(change), step("fix"), step("integrate", last=True))
                 self.assertEqual(self.commits(), 0)
                 (self.root / "STOP").unlink()
 
@@ -138,8 +201,8 @@ class LoopTest(unittest.TestCase):
             loop = Loop(self.root)
             loop.config["phase_timeout_min"] = 60
             (self.root / "script.json").write_text(json.dumps([
-                step("plan", error="You've hit your limit", limits=limits),
-                step("plan"), step("approve"), step("implement", write={"app.txt": "two\n"}), step("review", last=True)]))
+                step("plan"), step("approve", error="You've hit your limit", limits=limits),
+                *begin({"app.txt": "two\n"})[1:], *end()]))
             loop.save(started=time.time(), deadline=time.time() + 600, failures=0)
             loop.loop()
         self.assertGreater(time.time(), reset)
@@ -149,7 +212,7 @@ class LoopTest(unittest.TestCase):
         loop = Loop(self.root)
         loop.save(cycle=4, phase="implement", plan=PLAN, started=time.time(), deadline=time.time() + 600, floors={"unit": 2})
         (self.tree / "app.txt").write_text("half\n")
-        loop = self.go(step("plan"), step("approve"), step("implement", write={"app.txt": "two\n"}), step("review", last=True))
+        loop = self.go(*begin({"app.txt": "two\n"}), *end())
         self.assertIn("half", (self.root / "cycles/004/discarded.patch").read_text())
         self.assertEqual([h["result"] for h in loop.history()], ["interrupted", "committed"])
 
