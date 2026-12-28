@@ -244,6 +244,15 @@ class Loop:
             raise PhaseFailed(f"{model} 종료 코드 {code}: {''.join(tail)[:160]}")
         return answer
 
+    def omp_spent(self):
+        """Weekly percentage used by the omp account, or None when it is not configured or unreadable."""
+        if not self.config.get("omp_usage"):
+            return None
+        try:
+            return float(subprocess.run(self.config["omp_usage"], capture_output=True, text=True, timeout=60).stdout)
+        except (ValueError, OSError, subprocess.TimeoutExpired):
+            return None
+
     def claude(self, role, model, prompt, log):
         checker = str(self.root / "check")
         # Reads inside the worktree need no rule; dontAsk denies everything not listed here.
@@ -293,6 +302,10 @@ class Loop:
             model = self.config["models"][role]
             if model.startswith("omp:"):
                 if time.time() >= self.state.get("fallback_until", 0):
+                    spent = self.omp_spent()
+                    if spent is not None and spent >= self.config["weekly_cap"] * 100:
+                        self.save(fallback=f"주간 사용량 {spent:.0f}%", fallback_until=time.time() + 30 * MIN)
+                        continue
                     try:
                         answer = self.omp(role, model[4:], prompt, log)
                     except PhaseFailed as failure:

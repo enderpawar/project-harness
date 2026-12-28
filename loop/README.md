@@ -45,6 +45,7 @@ Linux(systemd), Python 3.12 이상, git, 로그인된 Claude Code와 omp(OpenAI 
 | `protected` | 바꾸면 실패로 처리할 파일이나 폴더 |
 | `checks` | 필수 검사. `count`는 통과 건수를 찾는 정규식, `timeout_min`은 제한 시간 |
 | `hours`, `session_cap`, `weekly_cap` | 실행 시간(기본 24)과 사용 한도 기준(기본 0.90, 0.80) |
+| `omp_usage` | omp 계정의 주간 사용률(0~100)을 출력하는 명령. 지정하면 `weekly_cap`부터 Opus가 대신합니다. 비우면 Astra 사용량은 제한하지 않습니다 |
 | `test_dirs` | 회귀 테스트를 저장할 폴더와 그 테스트를 실행할 검사 이름. 비우면 테스트를 추가할 수 없습니다 |
 | `models`, `fallback_model` | `plan`, `approve`, `tests`, `implement`, `integrate`, `review`, `judge`별 모델과 Astra를 대신할 모델 |
 

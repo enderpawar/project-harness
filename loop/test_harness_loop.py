@@ -137,6 +137,16 @@ class LoopTest(unittest.TestCase):
         self.go(*begin({"app.txt": "three\n"}), *end())
         self.assertEqual(self.calls()[-1]["cli"], "omp")
 
+    def test_weekly_cap_also_covers_astra(self):
+        config = json.loads((self.root / "config.json").read_text())
+        for spent, cli in (("80", "claude"), ("79", "omp"), ("null", "omp")):
+            with self.subTest(spent):
+                (self.root / "config.json").write_text(json.dumps({**config, "omp_usage": ["echo", spent]}))
+                loop = self.go(step("plan"), step("approve", {"approved": False, "reason": "", "conditions": []}, last=True))
+                self.assertEqual(self.calls()[-2]["cli"], cli)
+                (self.root / "STOP").unlink()
+                loop.save(fallback_until=0)
+
     def test_prepared_tests_run_before_the_change_and_stay_in_test_folders(self):
         (self.tree / "app.txt").write_text("BROKEN\n")
         self.git("commit", "-qam", "defect")
