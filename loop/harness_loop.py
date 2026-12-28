@@ -94,13 +94,17 @@ def limit_until(info, caps, now):
 class Loop:
     def __init__(self, root):
         self.root = Path(root).resolve()
-        self.config = DEFAULTS | json.loads((self.root / "config.json").read_text(encoding="utf-8"))
-        self.config["models"] = DEFAULTS["models"] | self.config["models"]
+        self.configure()
         self.tree = Path(self.config["worktree"]).resolve()
         self.state_path = self.root / "state.json"
         self.history_path = self.root / "history.jsonl"
         self.stop_path = self.root / "STOP"
         self.state = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.exists() else {}
+
+    def configure(self):
+        config = DEFAULTS | json.loads((self.root / "config.json").read_text(encoding="utf-8"))
+        config["models"] = DEFAULTS["models"] | config["models"]
+        self.config = config
 
     # --- records ---
 
@@ -401,6 +405,9 @@ class Loop:
         self.save(phase="idle", plan={}, failures=failures)
 
     def cycle(self):
+        fixed = {key: self.config[key] for key in ("worktree", "branch")}
+        self.configure()  # goal, checks and models may be steered between cycles
+        self.config |= fixed
         self.save(cycle=self.state.get("cycle", 0) + 1, phase="plan", plan={}, status="실행 중")
         plan = self.ask("plan", HISTORY=self.history()[-30:], BACKLOG=self.state.get("backlog", []))
         self.save(backlog=plan.pop("backlog")[:30], plan=plan)

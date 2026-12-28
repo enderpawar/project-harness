@@ -48,6 +48,8 @@ Linux(systemd), Python 3.12 이상, git, 로그인된 Claude Code와 omp(OpenAI 
 | `test_dirs` | 회귀 테스트를 저장할 폴더와 그 테스트를 실행할 검사 이름. 비우면 테스트를 추가할 수 없습니다 |
 | `models`, `fallback_model` | `plan`, `approve`, `tests`, `implement`, `integrate`, `review`, `judge`별 모델과 Astra를 대신할 모델 |
 
+루프가 도는 중에도 `config.json`을 고치면 다음 회차부터 적용됩니다. 작업 폴더와 브랜치는 다시 시작해야 바뀝니다.
+
 ## 실행
 
 ```sh

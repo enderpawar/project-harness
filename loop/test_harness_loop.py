@@ -161,6 +161,15 @@ class LoopTest(unittest.TestCase):
         self.assertIn("ESCALATE", loop.history()[-1]["detail"])
         self.assertEqual((self.tree / "app.txt").read_text(), "three\n")
 
+    def test_goal_can_be_steered_between_cycles(self):
+        config = json.loads((self.root / "config.json").read_text())
+        steered = json.dumps({**config, "goal": "새 목표", "worktree": "/nonexistent"})
+        self.go(step("plan"), step("approve", {"approved": False, "reason": "", "conditions": []}, write={str(self.root / "config.json"): steered}),
+                *begin({"app.txt": "two\n"}), *end())
+        self.assertNotIn("새 목표", self.calls()[1]["prompt"])
+        self.assertIn("새 목표", self.calls()[2]["prompt"])
+        self.assertEqual(self.commits(), 1)
+
     def test_watch_describes_both_clis(self):
         claude = {"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "text", "text": "읽는 중"}, {"type": "tool_use", "name": "Read", "input": {"file_path": "a"}}]}}
