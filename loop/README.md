@@ -24,16 +24,16 @@ flowchart LR
 ```
 
 - **역할:** HARNESS.md의 배정을 그대로 씁니다. Astra는 omp로 실행하며 읽기와 검색 도구만 받습니다. 회귀 테스트는 내용만 돌려주고 실행기가 테스트 폴더에 저장한 뒤, 수정 전 코드에서 먼저 실행해 결과를 남깁니다.
-- **대체와 복귀:** Astra를 쓸 수 없으면 Opus가 그 단계를 대신하고, 30분 뒤부터 다시 Astra를 시도합니다. 대체 중이면 `status`에 이유와 재시도 시각이 나옵니다.
+- **대체와 복귀:** Claude와 Codex 중 한쪽이 한도에 걸리거나 오류가 나면 다른 쪽이 구현과 리뷰까지 그 단계를 대신합니다. 한도는 초기화 시각에, 오류는 30분 뒤에 원래 모델로 돌아갑니다. `status`에 쉬는 이유와 회차별 실제 담당이 나오고, 커밋에도 담당이 남습니다.
 - **단계별 압축:** 단계마다 새 프로세스로 시작해 필요한 기록만 받습니다. 오래 돌아도 문맥이 쌓이지 않습니다. 한 단계가 길어지면 Claude Code 자동 압축이 60%에서 작동합니다.
 - **승인 위임:** 계획을 만들지 않은 Opus 세션이 사용자 대신 승인합니다. 배포, 과금, 실서비스 접근, push, 검사 완화는 승인으로도 풀리지 않습니다.
 - **고정된 증거:** 검사와 리뷰를 받은 파일 내용(git tree)이 커밋과 다르면 멈춥니다. 통과한 테스트 수가 직전 커밋보다 줄면 실패로 처리합니다.
-- **사용 한도:** Claude 5시간 한도 90%, 주간 한도 80%에서 초기화 시각까지 기다렸다가 같은 단계부터 이어갑니다. 주간 20%는 사용자 몫으로 남깁니다.
+- **사용 한도:** 5시간 한도 90%, 주간 한도 80%에서 그 모델을 쉬게 합니다. 둘 다 막혔을 때만 먼저 풀리는 시각까지 기다렸다가 같은 단계부터 이어갑니다. 주간 20%는 사용자 몫으로 남깁니다.
 - **복구:** 프로세스가 죽거나 재부팅해도 다시 시작합니다. 끝나지 않은 변경은 패치로 보관하고 마지막 커밋부터 진행합니다.
 
 ## 준비
 
-Linux(systemd), Python 3.12 이상, git, 로그인된 Claude Code와 omp(OpenAI Codex 로그인)가 필요합니다. omp가 없으면 `models`에서 `omp:`로 시작하는 값을 Claude 모델로 바꿉니다. 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`를 한 번 실행합니다.
+Linux(systemd), Python 3.12 이상, git, 로그인된 Claude Code, Codex CLI, omp(OpenAI Codex 로그인)가 필요합니다. 로그아웃 뒤에도 돌리려면 `loginctl enable-linger`를 한 번 실행합니다.
 
 1. 루프 전용 worktree와 브랜치를 만들고 의존성을 설치합니다. **직접 작업하는 폴더를 지정하지 마세요.** 실패한 변경은 `git reset --hard`로 지웁니다. 시작할 때 커밋하지 않은 변경이 있으면 건드리지 않고 멈춥니다.
 2. 상태 폴더(예: `~/.local/state/harness-loop/my-project`)에 [example](./example)의 `config.json`과 `check`를 복사해 고칩니다. 에이전트가 검사를 바꾸지 못하게 worktree 밖에 두고, 경로에 공백을 넣지 않습니다.
@@ -45,9 +45,9 @@ Linux(systemd), Python 3.12 이상, git, 로그인된 Claude Code와 omp(OpenAI 
 | `protected` | 바꾸면 실패로 처리할 파일이나 폴더 |
 | `checks` | 필수 검사. `count`는 통과 건수를 찾는 정규식, `timeout_min`은 제한 시간 |
 | `hours`, `session_cap`, `weekly_cap` | 실행 시간(기본 24)과 사용 한도 기준(기본 0.90, 0.80) |
-| `omp_usage` | omp 계정의 주간 사용률(0~100)을 출력하는 명령. 지정하면 `weekly_cap`부터 Opus가 대신합니다. 비우면 Astra 사용량은 제한하지 않습니다 |
+| `codex_usage` | Codex 사용량을 `{"session": {"usedPercent", "resetsAt"}, "weekly": {...}}` JSON으로 출력하는 명령(`resetsAt`은 밀리초). Orca에서는 `orca account list --json`의 `.result.rateLimits.codex`를 씁니다. 비우거나 읽지 못하면 Codex가 한도 오류를 낼 때만 넘깁니다 |
 | `test_dirs` | 회귀 테스트를 저장할 폴더와 그 테스트를 실행할 검사 이름. 비우면 테스트를 추가할 수 없습니다 |
-| `models`, `fallback_model` | `plan`, `approve`, `tests`, `implement`, `integrate`, `review`, `judge`별 모델과 Astra를 대신할 모델 |
+| `models`, `alternates` | `plan`, `approve`, `tests`, `implement`, `integrate`, `review`, `judge`별 모델과, `codex`와 `claude`가 막혔을 때 대신할 모델. `omp:`는 읽기 전용 omp, `codex:`는 Codex CLI로 실행합니다 |
 
 루프가 도는 중에도 `config.json`을 고치면 다음 회차부터 적용됩니다. 작업 폴더와 브랜치는 다시 시작해야 바뀝니다.
 
@@ -66,7 +66,7 @@ python3 loop/harness_loop.py stop   ~/.local/state/harness-loop/my-project
 
 ## 한계
 
-- 에이전트는 Claude Code의 `dontAsk` 허용 목록과 omp의 도구 목록으로 제한됩니다. omp의 읽기 도구는 작업 폴더 밖도 읽을 수 있어 지시문으로만 막습니다. 운영체제 수준의 격리는 아닙니다. 구현 단계가 작성한 테스트는 `check`를 통해 실행되므로, 비밀이 있는 컴퓨터에서는 컨테이너나 별도 계정에서 돌리는 편이 안전합니다.
+- 에이전트는 Claude Code의 `dontAsk` 허용 목록과 omp의 도구 목록으로 제한됩니다. omp의 읽기 도구는 작업 폴더 밖도 읽을 수 있어 지시문으로만 막습니다. 운영체제 수준의 격리는 아닙니다. Codex CLI로 대신할 때는 Codex 샌드박스가 작업 폴더 밖 쓰기와 네트워크를 막습니다. 그 안에서는 소켓을 쓰는 검사가 돌지 않으므로 실행기가 밖에서 검사해 실패를 통합 단계에 넘깁니다. 구현 단계가 작성한 테스트는 `check`를 통해 실행되므로, 비밀이 있는 컴퓨터에서는 컨테이너나 별도 계정에서 돌리는 편이 안전합니다.
 - 노트북은 전원을 연결하고 덮개를 열어 두세요. 유휴 절전은 막지만 덮개를 닫아 생기는 절전은 막지 않습니다.
 - 커밋은 로컬 검사와 리뷰를 통과했다는 뜻입니다. 배포 승인이나 실기기 검증을 대신하지 않습니다.
 

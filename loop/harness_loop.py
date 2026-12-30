@@ -3,7 +3,8 @@
 
 Every model phase is a fresh process that receives only the records it needs, so context is compacted
 at each phase boundary. The supervisor, not a model, owns records, checks, git and limits.
-Models named `omp:<model>` run read-only through omp; all others run through Claude Code.
+Models named `omp:<model>` run read-only through omp, `codex:<model>` through the Codex CLI sandbox, and
+all others through Claude Code. While one provider is unavailable the other takes over its phases.
 """
 import argparse
 import fcntl
@@ -27,7 +28,7 @@ DEFAULTS = {
                "tests": "omp:openai-codex/gpt-6.3-astra", "implement": "claude-sonnet-5-6",
                "integrate": "claude-opus-5-6", "review": "claude-opus-5-6",
                "judge": "omp:openai-codex/gpt-6.3-astra"},
-    "fallback_model": "claude-opus-5-6",
+    "alternates": {"codex": "claude-opus-5-6", "claude": "codex:gpt-6.3-astra"},
     "test_dirs": {},
     "session_cap": 0.90,
     "weekly_cap": 0.80,
@@ -69,6 +70,10 @@ class LimitReached(Exception):
 
 class PhaseFailed(Exception):
     pass
+
+
+def provider(model):
+    return "codex" if model.startswith(("omp:", "codex:")) else "claude"
 
 
 def stamp(seconds):
@@ -127,8 +132,10 @@ class Loop:
                  f"- 현재: {s.get('cycle', 0)}회차 · {s.get('phase', '-')} · {s.get('plan', {}).get('title', '-')}",
                  f"- 커밋 {len(committed)}건 · 폐기나 보류 {len(done) - len(committed)}건",
                  "- 모델: " + ", ".join(f"{k} {v.rsplit('/', 1)[-1]}" for k, v in self.config["models"].items()),
-                 *([f"- 대체 중: {s['fallback']} → {stamp(s['fallback_until'])}에 원래 모델 재시도"]
-                   if s.get("fallback_until", 0) > time.time() else []),
+                 *(["- 이번 회차 담당: " + ", ".join(f"{k} {v.rsplit('/', 1)[-1]}" for k, v in s["actors"].items())]
+                   if s.get("actors") else []),
+                 *(f"- {name} 쉬는 중: {held['why']} → {stamp(held['until'])}에 재시도"
+                   for name, held in s.get("held", {}).items() if held["until"] > time.time()),
                  f"- 작업 폴더: `{self.tree}` · 브랜치 `{self.config['branch']}`", "", "## 회차", ""]
         lines += [f"- {h['cycle']}. [{h['result']}] {h['title']} — {h['detail']}" for h in reversed(done)] or ["- 없음"]
         lines += ["", "## 다음 후보", ""] + [f"- {item}" for item in s.get("backlog", [])]
@@ -235,23 +242,56 @@ class Loop:
                    "--no-extensions", "--no-skills", "--no-rules", "--no-context-files", "--no-tools",
                    "--tools", "read,grep,glob", "--mode", "json", "--output-schema", json.dumps(SCHEMAS[role])]
         code = self.run(command, log, self.config["phase_timeout_min"] * MIN, self.environment(), prompt)
-        answer = None
+        answer, error = None, ""
         for event in self.events(log):
             if event.get("type") == "tool_execution_end" and event.get("toolName") == "yield" and not event.get("isError"):
                 answer = event["result"]["details"]["data"]
+            message = event.get("message")
+            if isinstance(message, dict) and message.get("errorMessage"):
+                error = message["errorMessage"]
         if code or answer is None:
-            tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:]
-            raise PhaseFailed(f"{model} 종료 코드 {code}: {''.join(tail)[:160]}")
+            self.codex_failed(model, code, error)
         return answer
 
-    def omp_spent(self):
-        """Weekly percentage used by the omp account, or None when it is not configured or unreadable."""
-        if not self.config.get("omp_usage"):
+    def codex(self, role, model, prompt, log):
+        """Codex CLI in its own sandbox: writers may change only the worktree, and nothing reaches the network."""
+        shape, last = log.with_suffix(".schema.json"), log.with_suffix(".last")
+        shape.write_text(json.dumps(SCHEMAS[role]), encoding="utf-8")
+        command = [self.config.get("codex", "codex"), "exec", "--json", "--ephemeral", "--ignore-user-config",
+                   "--ignore-rules", "--sandbox", "workspace-write" if role in WRITERS else "read-only",
+                   "--model", model, "-c", 'model_reasoning_effort="high"', "-c", 'web_search="disabled"',
+                   "-c", "project_doc_max_bytes=0", "--output-schema", str(shape), "-o", str(last), "-"]
+        code = self.run(command, log, self.config["phase_timeout_min"] * MIN, self.environment(), prompt)
+        error = ""
+        for event in self.events(log):
+            if event.get("type") == "turn.failed":
+                error = event["error"]["message"]
+        try:
+            answer = json.loads(last.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            answer = None
+        if code or not isinstance(answer, dict):
+            self.codex_failed(model, code, error)
+        return answer
+
+    @staticmethod
+    def codex_failed(model, code, error):
+        if re.search(r"usage.limit", error, re.I):
+            raise LimitReached(time.time() + 30 * MIN)
+        raise PhaseFailed(f"{model} 종료 코드 {code}: {error[:160] or '결과 없음'}")
+
+    def codex_until(self, now):
+        """When Codex is below its caps again. None when it already is or its usage cannot be read."""
+        if not self.config.get("codex_usage"):
             return None
         try:
-            return float(subprocess.run(self.config["omp_usage"], capture_output=True, text=True, timeout=60).stdout)
+            # Orca reports null until it has read the account once, for example right after a reboot.
+            usage = json.loads(subprocess.run(self.config["codex_usage"], capture_output=True, text=True, timeout=60).stdout) or {}
         except (ValueError, OSError, subprocess.TimeoutExpired):
             return None
+        caps = {"session": self.config["session_cap"], "weekly": self.config["weekly_cap"]}
+        return max((w["resetsAt"] / 1000 for name, cap in caps.items() if (w := usage.get(name))
+                    and w["usedPercent"] >= cap * 100 and w["resetsAt"] / 1000 > now), default=None)
 
     def claude(self, role, model, prompt, log):
         checker = str(self.root / "check")
@@ -284,9 +324,29 @@ class Loop:
     def caps(self):
         return {"five_hour": self.config["session_cap"], "seven_day": self.config["weekly_cap"]}
 
+    def blocked_until(self, name):
+        now = time.time()
+        held = self.state.get("held", {}).get(name, {}).get("until", 0)
+        limit = self.codex_until(now) if name == "codex" else limit_until(self.state.get("limits", {}), self.caps(), now)
+        return max(limit or 0, held if held > now else 0) or None
+
+    def hold(self, name, until, why):
+        self.save(held=self.state.get("held", {}) | {name: {"until": until, "why": why}})
+
+    def choose(self, model):
+        """The assigned model, or the other provider's while its own is unavailable. Waits only when both are."""
+        while True:
+            waits = []
+            for option in (model, self.config["alternates"][provider(model)]):
+                until = self.blocked_until(provider(option))
+                if until is None:
+                    return option
+                waits.append(until)
+            self.pause(min(waits) + MIN, "Claude와 Codex 모두 사용 한도")
+
     def ask(self, phase, **values):
-        """One model phase in a fresh context. Waits out Claude limits, retries a crash twice, and
-        replaces an unavailable omp model for 30 minutes before trying it again."""
+        """One model phase in a fresh context. A provider at its limit hands over to the other one; a phase
+        that crashes three times fails."""
         role = "implement" if phase == "fix" else phase
         values |= {"NAME": self.config["name"], "GOAL": self.config["goal"], "CHECK": self.root / "check",
                    "CHECKS": ", ".join(c["name"] for c in self.config["checks"]),
@@ -297,35 +357,23 @@ class Loop:
         crashes = 0
         while True:
             self.guard()
+            model = self.choose(self.config["models"][role])
+            self.save(actors=self.state.get("actors", {}) | {phase: model})
             attempt = len(list(self.cycle_dir().glob(f"{phase}-*.jsonl"))) + 1
             log = self.cycle_dir() / f"{phase}-{attempt}.jsonl"
-            model = self.config["models"][role]
-            if model.startswith("omp:"):
-                if time.time() >= self.state.get("fallback_until", 0):
-                    spent = self.omp_spent()
-                    if spent is not None and spent >= self.config["weekly_cap"] * 100:
-                        self.save(fallback=f"주간 사용량 {spent:.0f}%", fallback_until=time.time() + 30 * MIN)
-                        continue
-                    try:
-                        answer = self.omp(role, model[4:], prompt, log)
-                    except PhaseFailed as failure:
-                        self.save(fallback=str(failure), fallback_until=time.time() + 30 * MIN)
-                        continue
-                    write_atomic(log.with_suffix(".json"), json.dumps(answer, ensure_ascii=False, indent=1))
-                    return answer
-                model = self.config["fallback_model"]
-            until = limit_until(self.state.get("limits", {}), self.caps(), time.time())
-            if until:
-                self.pause(until + MIN, "Claude 사용 한도")
+            runner, _, name = model.rpartition(":")
             try:
-                answer = self.claude(role, model, prompt, log)
+                answer = {"omp": self.omp, "codex": self.codex, "": self.claude}[runner](role, name, prompt, log)
             except LimitReached as limit:
-                self.pause(limit.until + MIN, "Claude 사용 한도")
+                self.hold(provider(model), limit.until + MIN, "사용 한도")
             except PhaseFailed as failure:
                 crashes += 1
                 if crashes == 3:
                     raise
-                self.pause(time.time() + crashes * 5 * MIN, f"{phase} 재시도: {str(failure)[:80]}")
+                if provider(model) == "codex":
+                    self.hold("codex", time.time() + 30 * MIN, str(failure))
+                else:
+                    self.pause(time.time() + crashes * 5 * MIN, f"{phase} 재시도: {str(failure)[:80]}")
             else:
                 write_atomic(log.with_suffix(".json"), json.dumps(answer, ensure_ascii=False, indent=1))
                 return answer
@@ -421,7 +469,7 @@ class Loop:
         fixed = {key: self.config[key] for key in ("worktree", "branch")}
         self.configure()  # goal, checks and models may be steered between cycles
         self.config |= fixed
-        self.save(cycle=self.state.get("cycle", 0) + 1, phase="plan", plan={}, status="실행 중")
+        self.save(cycle=self.state.get("cycle", 0) + 1, phase="plan", plan={}, actors={}, status="실행 중")
         plan = self.ask("plan", HISTORY=self.history()[-30:], BACKLOG=self.state.get("backlog", []))
         self.save(backlog=plan.pop("backlog")[:30], plan=plan)
         if not plan["has_task"]:
@@ -446,6 +494,7 @@ class Loop:
         self.assert_worktree()
         unverified = "\n".join(f"- {item}" for item in built["unverified"]) or "- 없음"
         self.git("commit", "-m", plan["title"], "-m", plan["problem"], "-m", f"가정과 미확인:\n{unverified}",
+                 "-m", "담당: " + ", ".join(f"{k} {v.rsplit('/', 1)[-1]}" for k, v in self.state["actors"].items()),
                  "-m", f"Improvement-Cycle: {self.state['cycle']}")
         if self.git("rev-parse", "HEAD^{tree}") != tree:
             raise RuntimeError("committed tree differs from the reviewed tree")
@@ -454,7 +503,10 @@ class Loop:
 
     def integrate(self, plan, built, tested, problems):
         self.save(phase="integrate")
-        merged = self.ask("integrate", PLAN=plan, RESULT=built, TESTS=tested, PROBLEMS=problems)
+        # A Codex writer cannot open sockets, so it hands over without having seen every check.
+        writer = self.state["actors"]["fix" if problems else "implement"]
+        failing = self.check()[1] if provider(writer) == "codex" else []
+        merged = self.ask("integrate", PLAN=plan, RESULT=built, TESTS=tested, PROBLEMS=problems, FAILING=failing)
         built["unverified"] = merged["unverified"]
         built["integration"] = merged["summary"]
         self.save(phase="check")
@@ -503,6 +555,11 @@ def describe(event):
     """Short lines for a person watching a phase log from either CLI."""
     if event.get("type") == "tool_execution_start":
         return [f"  > {event['toolName']} {json.dumps(event.get('args'), ensure_ascii=False)[:150]}"]
+    item = event.get("item") or {}
+    if event.get("type") == "item.started" and item.get("type") == "command_execution":
+        return [f"  > {item['command'][:150]}"]
+    if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+        return ["  " + " ".join(item["text"].split())[:300]]
     message = event.get("message")
     if event.get("type") not in ("assistant", "message_end") or not isinstance(message, dict) or message.get("role") != "assistant":
         return []
@@ -570,10 +627,9 @@ def unit_name(loop):
 
 
 def start(loop):
-    needed = {loop.config.get("claude", "claude")}
-    if any(m.startswith("omp:") for m in loop.config["models"].values()):
-        needed.add(loop.config.get("omp", "omp"))
-    for name in needed:
+    models = [*loop.config["models"].values(), *loop.config["alternates"].values()]
+    for name in {m.rpartition(":")[0] or "claude" for m in models}:
+        name = loop.config.get(name, name)
         if not shutil.which(name):
             sys.exit(f"{name} not found on PATH")
     loop.assert_worktree()

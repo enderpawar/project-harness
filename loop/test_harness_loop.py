@@ -1,4 +1,4 @@
-"""Runs the real supervisor against scripted `claude` and `omp`. No model calls. `python3 -m unittest` in this directory."""
+"""Runs the real supervisor against scripted `claude`, `omp` and `codex`. No model calls. `python3 -m unittest` in this directory."""
 import json
 import os
 import subprocess
@@ -34,8 +34,13 @@ if "limits" in step:
     print(json.dumps({"type": "rate_limit_event", "rate_limit_info": step["limits"]}))
 if "answer" in step and cli == "omp":
     print(json.dumps({"type": "tool_execution_end", "toolName": "yield", "isError": False, "result": {"details": {"data": step["answer"]}}}))
+elif "answer" in step and cli == "codex":
+    pathlib.Path(sys.argv[sys.argv.index("-o") + 1]).write_text(json.dumps(step["answer"]))
 elif "answer" in step:
     print(json.dumps({"type": "result", "is_error": False, "structured_output": step["answer"]}))
+elif "error" in step and cli == "codex":
+    print(json.dumps({"type": "turn.failed", "error": {"message": step["error"]}}))
+    sys.exit(1)
 elif "error" in step:
     print(json.dumps({"type": "result", "is_error": True, "result": step["error"]}))
 if step.get("last"):
@@ -79,12 +84,12 @@ class LoopTest(unittest.TestCase):
         self.git("config", "user.email", "t@example.com")
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
-        for name, text in {"claude": FAKE, "omp": FAKE, "check": CHECK}.items():
+        for name, text in {"claude": FAKE, "omp": FAKE, "codex": FAKE, "check": CHECK}.items():
             (self.root / name).write_text(text)
             (self.root / name).chmod(0o755)
         (self.root / "config.json").write_text(json.dumps({
             "name": "demo", "goal": "목표", "worktree": str(self.tree), "branch": "loop/demo", "claude": str(self.root / "claude"),
-            "omp": str(self.root / "omp"), "test_dirs": {"cases": "unit"},
+            "omp": str(self.root / "omp"), "codex": str(self.root / "codex"), "test_dirs": {"cases": "unit"},
             "protected": ["PRD.md"], "context": ["PRD.md"], "checks": [{"name": "unit", "count": r"(\d+) passed"}]}))
 
     def git(self, *args):
@@ -130,22 +135,35 @@ class LoopTest(unittest.TestCase):
         (self.root / "omp-down").touch()
         loop = self.go(*begin({"app.txt": "two\n"}), *end())
         self.assertEqual({call["cli"] for call in self.calls()}, {"claude"})
-        self.assertIn("대체 중", loop.report())
+        self.assertIn("codex 쉬는 중", loop.report())
         (self.root / "omp-down").unlink()
         (self.root / "STOP").unlink()
-        loop.save(fallback_until=time.time() - 1)
+        loop.save(held={})
         self.go(*begin({"app.txt": "three\n"}), *end())
         self.assertEqual(self.calls()[-1]["cli"], "omp")
 
-    def test_weekly_cap_also_covers_astra(self):
+    def test_codex_caps_hand_over_and_unknown_usage_does_not(self):
         config = json.loads((self.root / "config.json").read_text())
-        for spent, cli in (("80", "claude"), ("79", "omp"), ("null", "omp")):
+        def usage(session, week):
+            later = (time.time() + 600) * 1000
+            return json.dumps({"session": {"usedPercent": session, "resetsAt": later}, "weekly": {"usedPercent": week, "resetsAt": later}})
+        for spent, cli in ((usage(0, 80), "claude"), (usage(90, 0), "claude"), (usage(89, 79), "omp"), ("null", "omp"), ("", "omp")):
             with self.subTest(spent):
-                (self.root / "config.json").write_text(json.dumps({**config, "omp_usage": ["echo", spent]}))
-                loop = self.go(step("plan"), step("approve", {"approved": False, "reason": "", "conditions": []}, last=True))
+                (self.root / "config.json").write_text(json.dumps({**config, "codex_usage": ["echo", spent]}))
+                self.go(step("plan"), step("approve", {"approved": False, "reason": "", "conditions": []}, last=True))
                 self.assertEqual(self.calls()[-2]["cli"], cli)
                 (self.root / "STOP").unlink()
-                loop.save(fallback_until=0)
+
+    def test_codex_takes_over_every_claude_phase_at_the_limit(self):
+        limits = {"status": "rejected", "resetsAt": time.time() + 600, "unifiedWindows": {}}
+        steps = begin({"app.txt": "two\n"})
+        self.go(steps[0], step("approve", error="You've hit your limit", limits=limits), *steps[1:], *end())
+        self.assertEqual(self.commits(), 1)
+        for call in self.calls()[2:]:
+            self.assertEqual(call["cli"], "omp" if call["phase"] in ("tests", "judge") else "codex")
+            if call["cli"] == "codex":
+                sandbox = call["argv"][call["argv"].index("--sandbox") + 1]
+                self.assertEqual(sandbox, "workspace-write" if call["phase"] in ("implement", "integrate") else "read-only")
 
     def test_prepared_tests_run_before_the_change_and_stay_in_test_folders(self):
         (self.tree / "app.txt").write_text("BROKEN\n")
@@ -212,18 +230,14 @@ class LoopTest(unittest.TestCase):
         loop = self.go(step("plan"), step("approve", {"approved": False, "reason": "범위 초과", "conditions": []}, last=True))
         self.assertEqual((loop.history()[-1]["result"], self.commits()), ("rejected", 0))
 
-    def test_usage_limit_waits_for_the_reset_and_retries_the_phase(self):
-        reset = time.time() + 1
-        limits = {"status": "rejected", "resetsAt": reset, "unifiedWindows": {}}
+    def test_waits_for_the_reset_only_while_both_are_limited(self):
+        reset = time.time() + 2
         with mock.patch.object(harness_loop, "MIN", 0.5):
-            self.git("status")
             loop = Loop(self.root)
-            loop.config["phase_timeout_min"] = 60
-            (self.root / "script.json").write_text(json.dumps([
-                step("plan"), step("approve", error="You've hit your limit", limits=limits),
-                *begin({"app.txt": "two\n"})[1:], *end()]))
-            loop.save(started=time.time(), deadline=time.time() + 600, failures=0)
-            loop.loop()
+            loop.save(started=time.time(), deadline=time.time() + 600, failures=0,
+                      limits={"status": "rejected", "resetsAt": reset, "unifiedWindows": {}},
+                      held={"codex": {"until": reset, "why": "사용 한도"}})
+            self.go(*begin({"app.txt": "two\n"}), *end())
         self.assertGreater(time.time(), reset)
         self.assertEqual(self.commits(), 1)
 
