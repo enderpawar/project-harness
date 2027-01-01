@@ -128,7 +128,8 @@ class Loop:
         committed = [h for h in done if h["result"] == "committed"]
         lines = [f"# {self.config['name']} · 지속 개선 루프", "",
                  f"- 상태: {s.get('status', '준비')}",
-                 f"- 기간: {stamp(s['started'])} → {stamp(s['deadline'])}" if "started" in s else "- 기간: 시작 전",
+                 f"- 기간: {stamp(s['started'])} → {stamp(s['deadline']) if s['deadline'] else '중지할 때까지'}"
+                 if "started" in s else "- 기간: 시작 전",
                  f"- 현재: {s.get('cycle', 0)}회차 · {s.get('phase', '-')} · {s.get('plan', {}).get('title', '-')}",
                  f"- 커밋 {len(committed)}건 · 폐기나 보류 {len(done) - len(committed)}건",
                  "- 모델: " + ", ".join(f"{k} {v.rsplit('/', 1)[-1]}" for k, v in self.config["models"].items()),
@@ -149,7 +150,8 @@ class Loop:
     # --- time ---
 
     def expired(self, grace=0):
-        return time.time() >= self.state["deadline"] + grace
+        deadline = self.state["deadline"]
+        return deadline is not None and time.time() >= deadline + grace
 
     def guard(self):
         if self.stop_path.exists():
@@ -514,9 +516,10 @@ class Loop:
 
     def loop(self):
         self.assert_worktree()
-        if "deadline" not in self.state or self.expired():
+        hours = self.config["hours"]  # null runs until stopped
+        if "deadline" not in self.state or self.expired() or (self.state["deadline"] is None) != (hours is None):
             now = time.time()
-            self.save(started=now, deadline=now + self.config["hours"] * 60 * MIN, failures=0)
+            self.save(started=now, deadline=None if hours is None else now + hours * 60 * MIN, failures=0)
         if self.state.get("phase", "idle") != "idle":
             title = self.state.get("plan", {}).get("title", "계획 중")
             self.discard()

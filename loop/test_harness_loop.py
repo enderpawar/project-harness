@@ -274,6 +274,18 @@ class LoopTest(unittest.TestCase):
         loop = self.go(step("plan", {**PLAN, "has_task": False}, sleep=2))
         self.assertIn("기한 종료", loop.state["status"])
 
+    def test_null_hours_runs_until_stopped_and_can_be_bounded_again(self):
+        config = json.loads((self.root / "config.json").read_text())
+        rejected = step("approve", {"approved": False, "reason": "", "conditions": []}, last=True)
+        Loop(self.root).save(cycle=0, phase="idle", started=0, deadline=time.time() + 600, floors={"unit": 2})
+        for hours in (None, None, 24):
+            (self.root / "config.json").write_text(json.dumps({**config, "hours": hours}))
+            loop = self.go(step("plan"), rejected)
+            self.assertEqual(loop.state["deadline"] is None, hours is None)
+            self.assertEqual("중지할 때까지" in loop.report(), hours is None)
+            self.assertIn("사용자 중지 요청", loop.state["status"])
+            (self.root / "STOP").unlink()
+
 
 class LimitTest(unittest.TestCase):
     def test_windows_are_compared_with_their_caps(self):
