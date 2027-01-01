@@ -1,0 +1,11 @@
+#!/bin/bash
+# Required checks. The loop runs `check <name>` in the worktree; agents may add arguments.
+# Exit non-zero on failure. Pass no credentials to the code under test.
+set -uo pipefail
+name=${1:-}; shift || true
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+clean=(env -i HOME="$T" TMPDIR="$T" LANG=C.UTF-8 PATH=/usr/bin:/bin)
+case $name in
+test) "${clean[@]}" .venv/bin/python -m pytest -q "$@" ;;
+*) echo "usage: check test" >&2; exit 2 ;;
+esac
